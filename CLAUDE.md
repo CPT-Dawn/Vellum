@@ -29,3 +29,13 @@ bash -c 'source docs/demo/sandbox.sh; vellum set dusk.jpg; grim -o HEADLESS-1 /t
 Release (no separate doc): bump `version` in the root `Cargo.toml`, `cargo update -w`, add a CHANGELOG section and compare link, commit `chore(release): vX.Y.Z, ...`, then `git tag -s vX.Y.Z -m "Vellum X.Y.Z: ..."` and `git push origin main vX.Y.Z`. `release.yml` builds both tarballs, creates the GitHub Release and pushes `vellum` and `vellum-bin` to the AUR. Watch it with `gh run watch <id> --exit-status`. The AUR RPC can lag behind; check `https://aur.archlinux.org/cgit/aur.git/plain/.SRCINFO?h=vellum`.
 
 Live smoke on the real desktop: back up `~/.local/state/vellum`, `vellum kill`, run `target/release/vellumd`, exercise it, then kill it, restore the State files and run `vellum status`, which auto-starts `/usr/bin/vellumd` again. Hyprland here uses a Lua config, so `hyprctl dispatch exec` fails.
+
+<!-- factory:begin: factory init writes this section; edit outside it -->
+## Factory
+
+- Gate: `cargo fmt --all --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked`
+- Verify: `cargo fmt --all --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && cargo build --release --workspace --locked && cargo deny check`
+- Work is done when the gate passes. The verify is the full run: once, after review, before the push.
+- Hooks: the factory's hooks watch every tool call. A command they refuse says why: do what it says, never work around it.
+- Lab: this repo declares no stacks or devices, so it takes no devlab lease.
+<!-- factory:end -->
