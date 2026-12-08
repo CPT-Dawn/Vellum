@@ -5,7 +5,8 @@ name: Release
 # vellum-bin). Nothing else does. Vellum is not published to crates.io. For a second gate, add required reviewers to
 # the `release` environment in the repository settings: the GitHub Release
 # job waits in it, and the AUR waits on that job. Publishing needs the
-# AUR_SSH_PRIVATE_KEY secret.
+# AUR_SSH_PRIVATE_KEY secret, set from 1Password by `dots secrets sync`
+# (.op/github.env).
 
 on:
   push:
