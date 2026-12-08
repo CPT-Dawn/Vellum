@@ -61,6 +61,12 @@ paru -S vellum-bin
 paru -S vellum
 ```
 
+**AUR, latest main**
+
+```sh
+paru -S vellum-git
+```
+
 **Release tarballs** for x86_64 and aarch64 Linux are on
 [GitHub Releases](https://github.com/CPT-Dawn/Vellum/releases/latest), with
 the systemd user unit, completions and man pages.
