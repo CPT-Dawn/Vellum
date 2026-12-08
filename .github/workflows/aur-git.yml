@@ -1,0 +1,154 @@
+name: Publish vellum-git to the AUR
+
+# Builds the vellum-git PKGBUILD (packaging/aur-git/PKGBUILD), checks it with
+# namcap, and with `publish` pushes it to the AUR.
+#
+# Run it by hand: once to create the package, and again whenever the PKGBUILD
+# changes. The package follows main by itself: its pkgver() reads `git
+# describe` on every build, so commits to main need no run here. Without
+# `publish` it builds and verifies only, and uploads the PKGBUILD and
+# .SRCINFO as an artifact.
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: "Push the PKGBUILD and .SRCINFO to the AUR"
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  aur-git:
+    name: vellum-git
+    runs-on: ubuntu-24.04
+    container: archlinux:base-devel
+    env:
+      PACKAGE: vellum-git
+    steps:
+      - name: Install build tools
+        run: pacman -Syu --noconfirm --needed git openssh namcap sudo
+
+      - name: Checkout source repository
+        uses: actions/checkout@v4
+
+      - name: Create an unprivileged build user
+        run: |
+          useradd -m builder
+          # makepkg --syncdeps runs pacman through sudo.
+          echo 'builder ALL=(root) NOPASSWD: /usr/bin/pacman' > /etc/sudoers.d/builder
+          chmod 440 /etc/sudoers.d/builder
+          install -d -o builder -g builder /build /build/aur-repo
+          cp packaging/aur-git/PKGBUILD /build/aur-repo/
+          chown builder:builder /build/aur-repo/PKGBUILD
+
+      - name: Build the package
+        working-directory: /build/aur-repo
+        run: |
+          set -euo pipefail
+          # Runs pkgver(), which rewrites pkgver in the PKGBUILD.
+          sudo -u builder makepkg --syncdeps --noconfirm
+          files=$(pacman -Qlpq ./*.pkg.tar.*)
+          for want in \
+            /usr/bin/vellum /usr/bin/vellumd \
+            /usr/lib/systemd/user/vellumd.service \
+            /usr/share/bash-completion/completions/vellum \
+            /usr/share/zsh/site-functions/_vellum \
+            /usr/share/fish/vendor_completions.d/vellum.fish \
+            /usr/share/man/man1/vellum.1.gz \
+            "/usr/share/licenses/$PACKAGE/LICENSE-MIT" \
+            "/usr/share/licenses/$PACKAGE/LICENSE-APACHE"; do
+            grep -qx "$want" <<< "$files" || { echo "::error::package lacks $want"; exit 1; }
+          done
+
+      - name: Lint with namcap
+        working-directory: /build/aur-repo
+        run: |
+          # A report only: warnings do not fail the run.
+          namcap PKGBUILD || true
+          namcap ./*.pkg.tar.* || true
+
+      - name: Write .SRCINFO
+        working-directory: /build/aur-repo
+        run: |
+          set -euo pipefail
+          sudo -u builder sh -c 'makepkg --printsrcinfo > .SRCINFO'
+          grep -E '^\s*pkgver =' .SRCINFO
+
+      - name: Upload the PKGBUILD and .SRCINFO
+        uses: actions/upload-artifact@v4
+        with:
+          name: vellum-git-aur
+          path: |
+            /build/aur-repo/PKGBUILD
+            /build/aur-repo/.SRCINFO
+
+      - name: Configure SSH for AUR
+        if: ${{ inputs.publish }}
+        env:
+          AUR_SSH_PRIVATE_KEY: ${{ secrets.AUR_SSH_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          # OpenSSH finds ~/.ssh through the passwd entry, not $HOME, and
+          # in this container $HOME is /github/home while root's home is
+          # /root. Write where ssh actually looks.
+          ssh_dir="$(getent passwd "$(id -u)" | cut -d: -f6)/.ssh"
+          install -d -m 700 "$ssh_dir"
+
+          if [[ -z "$AUR_SSH_PRIVATE_KEY" ]]; then
+            echo "AUR_SSH_PRIVATE_KEY is empty." >&2
+            exit 1
+          fi
+
+          if grep -q "BEGIN .*PRIVATE KEY" <<< "$AUR_SSH_PRIVATE_KEY"; then
+            printf '%s\n' "$AUR_SSH_PRIVATE_KEY" | tr -d '\r' > "$ssh_dir/aur"
+          else
+            printf '%s' "$AUR_SSH_PRIVATE_KEY" | tr -d '\r\n' | base64 -d > "$ssh_dir/aur"
+          fi
+          chmod 600 "$ssh_dir/aur"
+
+          if ! ssh-keygen -y -f "$ssh_dir/aur" > /dev/null 2>&1; then
+            echo "Invalid private key in AUR_SSH_PRIVATE_KEY." >&2
+            exit 1
+          fi
+
+          ssh-keyscan -t rsa,ed25519 aur.archlinux.org >> "$ssh_dir/known_hosts"
+          cat > "$ssh_dir/config" << 'EOF'
+          Host aur.archlinux.org
+            User aur
+            IdentityFile ~/.ssh/aur
+            IdentitiesOnly yes
+            StrictHostKeyChecking yes
+          EOF
+
+      - name: Commit and push to the AUR
+        if: ${{ inputs.publish }}
+        run: |
+          set -euo pipefail
+          # A package that is not on the AUR yet clones empty; the first
+          # push creates it.
+          git clone "ssh://aur@aur.archlinux.org/${PACKAGE}.git" /build/aur
+          cd /build/aur
+          git config --global --add safe.directory /build/aur
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+
+          cp /build/aur-repo/PKGBUILD /build/aur-repo/.SRCINFO .
+          git add PKGBUILD .SRCINFO
+          if git diff --cached --quiet; then
+            echo "No PKGBUILD or .SRCINFO changes detected."
+            exit 0
+          fi
+
+          pkgver=$(awk -F= '/^pkgver=/{print $2}' PKGBUILD)
+          pkgrel=$(awk -F= '/^pkgrel=/{print $2}' PKGBUILD)
+          if git rev-parse --verify -q HEAD > /dev/null; then
+            msg="${PACKAGE}: update to ${pkgver}-${pkgrel}"
+          else
+            msg="${PACKAGE}: initial import (${pkgver}-${pkgrel})"
+          fi
+          git commit -m "$msg"
+          git push origin HEAD:master

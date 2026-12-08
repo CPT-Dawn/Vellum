@@ -26,7 +26,7 @@ cargo deny check
 bash -c 'source docs/demo/sandbox.sh; vellum set dusk.jpg; grim -o HEADLESS-1 /tmp/shot.png; demo_stop'  # try it without touching the desktop
 ```
 
-Release (no separate doc): bump `version` in the root `Cargo.toml`, `cargo update -w`, add a CHANGELOG section and compare link, commit `chore(release): vX.Y.Z, ...`, then `git tag -s vX.Y.Z -m "Vellum X.Y.Z: ..."` and `git push origin main vX.Y.Z`. `release.yml` builds both tarballs, creates the GitHub Release and pushes `vellum` and `vellum-bin` to the AUR. Watch it with `gh run watch <id> --exit-status`. The AUR RPC can lag behind; check `https://aur.archlinux.org/cgit/aur.git/plain/.SRCINFO?h=vellum`.
+Release (no separate doc): bump `version` in the root `Cargo.toml`, `cargo update -w`, add a CHANGELOG section and compare link, commit `chore(release): vX.Y.Z, ...`, then `git tag -s vX.Y.Z -m "Vellum X.Y.Z: ..."` and `git push origin main vX.Y.Z`. `release.yml` builds both tarballs, creates the GitHub Release and pushes `vellum` and `vellum-bin` to the AUR. Watch it with `gh run watch <id> --exit-status`. The AUR RPC can lag behind; check `https://aur.archlinux.org/cgit/aur.git/plain/.SRCINFO?h=vellum`. `vellum-git` is not part of the release: its PKGBUILD is `packaging/aur-git/PKGBUILD` and the `aur-git.yml` workflow (manual, `publish=true`) pushes it to the AUR, only when that PKGBUILD changes (it follows main by itself).
 
 Live smoke on the real desktop: back up `~/.local/state/vellum`, `vellum kill`, run `target/release/vellumd`, exercise it, then kill it, restore the State files and run `vellum status`, which auto-starts `/usr/bin/vellumd` again. Hyprland here uses a Lua config, so `hyprctl dispatch exec` fails.
 

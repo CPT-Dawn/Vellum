@@ -10,6 +10,7 @@ such as Hyprland, niri or Sway.
 | --- | --- | --- |
 | AUR, prebuilt | `paru -S vellum-bin` | The release binaries, installed in seconds |
 | AUR, from source | `paru -S vellum` | A local build of the tagged release |
+| AUR, latest main | `paru -S vellum-git` | A local build of the newest commit on main |
 | GitHub Releases | [Download a tarball](https://github.com/CPT-Dawn/Vellum/releases/latest) | x86_64 or aarch64 Linux binaries |
 | Source | See below | Any commit, with optional features |
 
