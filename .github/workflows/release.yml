@@ -83,7 +83,7 @@ jobs:
           "${{ needs.verify.outputs.version }}" "${{ matrix.target }}"
           target/release dist
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: dist-${{ matrix.target }}
           path: dist/*

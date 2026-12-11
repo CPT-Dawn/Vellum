@@ -80,7 +80,7 @@ jobs:
           grep -E '^\s*pkgver =' .SRCINFO
 
       - name: Upload the PKGBUILD and .SRCINFO
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: vellum-git-aur
           path: |
