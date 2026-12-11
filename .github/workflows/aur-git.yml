@@ -24,6 +24,7 @@ permissions:
 jobs:
   aur-git:
     name: vellum-git
+    timeout-minutes: 25
     runs-on: ubuntu-24.04
     container: archlinux:base-devel
     env:
