@@ -34,7 +34,7 @@ jobs:
         run: pacman -Syu --noconfirm --needed git openssh namcap sudo
 
       - name: Checkout source repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Create an unprivileged build user
         run: |
