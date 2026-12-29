@@ -2572,7 +2572,7 @@ dependencies = [
 
 [[package]]
 name = "vellum"
-version = "2.0.3"
+version = "2.0.4"
 dependencies = [
  "clap",
  "clap_complete",
@@ -2598,14 +2598,14 @@ dependencies = [
 
 [[package]]
 name = "vellum-ipc"
-version = "2.0.3"
+version = "2.0.4"
 dependencies = [
  "rustix 1.1.7",
 ]
 
 [[package]]
 name = "vellumd"
-version = "2.0.3"
+version = "2.0.4"
 dependencies = [
  "rustix 1.1.7",
  "vellum-ipc",

@@ -1,6 +1,6 @@
 # Commands
 
-Every `vellum` command and flag, as `vellum --help` prints them for 2.0.3.
+Every `vellum` command and flag, as `vellum --help` prints them for 2.0.4.
 `vellum help <command>` and `man vellum` say the same on your machine.
 
 Run `vellum` with no command to open the TUI. Any command starts the daemon
