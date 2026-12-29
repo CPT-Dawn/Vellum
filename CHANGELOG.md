@@ -4,6 +4,15 @@ All notable changes to Vellum are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and Vellum uses
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.0.4] - 2026-12-29
+
+### Changed
+
+- A maintenance release with updated dependencies, among them ratatui-image 12,
+  signal-hook 0.4 and fast_image_resize 6.2. Nothing to change in your Config.
+- Release tarballs carry a build provenance attestation, which
+  `gh attestation verify` checks.
+
 ## [2.0.3] - 2026-11-16
 
 ### Fixed
@@ -127,6 +136,7 @@ awww, and the license changes to MIT OR Apache-2.0
 Vellum 1.0.0 to 1.1.0 (April 2026) were a fork of awww under GPL-3.0. Their
 notes are on [GitHub Releases](https://github.com/CPT-Dawn/Vellum/releases).
 
+[2.0.4]: https://github.com/CPT-Dawn/Vellum/compare/v2.0.3...v2.0.4
 [2.0.3]: https://github.com/CPT-Dawn/Vellum/compare/v2.0.2...v2.0.3
 [2.0.2]: https://github.com/CPT-Dawn/Vellum/compare/v2.0.1...v2.0.2
 [2.0.1]: https://github.com/CPT-Dawn/Vellum/compare/v2.0.0...v2.0.1
