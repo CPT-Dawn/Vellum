@@ -5,12 +5,8 @@
 mod support;
 
 use image::RgbImage;
-use rustix::fs::{MemfdFlags, SealFlags};
 use support::*;
-use vellum_ipc::{
-    Direction, Easing, FitMode, Origin, PixelFormat, Present, Request, Response, Transition,
-    TransitionKind,
-};
+use vellum_ipc::{Origin, Response};
 
 const SIZE: Monitor = Monitor {
     width: 320,
@@ -25,33 +21,6 @@ fn solid(sway: &Sway, name: &str, color: [u8; 3]) -> String {
     path.to_string_lossy().into_owned()
 }
 
-/// Sends a frame by hand, as a `--sync` that decoded `source` long ago.
-fn present(sway: &Sway, source: &str, origin: Origin) -> Response {
-    let (w, h) = (SIZE.width, SIZE.height);
-    let fd =
-        rustix::fs::memfd_create("frame", MemfdFlags::CLOEXEC | MemfdFlags::ALLOW_SEALING).unwrap();
-    rustix::fs::ftruncate(&fd, u64::from(w * h * 4)).unwrap();
-    rustix::fs::fcntl_add_seals(&fd, SealFlags::SHRINK | SealFlags::GROW | SealFlags::SEAL)
-        .unwrap();
-    let request = Request::Present(Present {
-        monitor: "HEADLESS-1".into(),
-        width: w,
-        height: h,
-        stride: w * 4,
-        format: PixelFormat::Xrgb8888,
-        source: source.into(),
-        transition: Transition {
-            kind: TransitionKind::None,
-            direction: Direction::Right,
-            duration_ms: 0,
-            easing: Easing::Linear,
-        },
-        fit: FitMode::Fit,
-        origin,
-    });
-    vellum_ipc::request(&sway.socket(), &request, &[std::os::fd::AsFd::as_fd(&fd)]).unwrap()
-}
-
 #[test]
 fn a_late_repaint_of_the_old_wallpaper_is_dropped() {
     let mut sway = Sway::start(&[SIZE]);
@@ -62,7 +31,10 @@ fn a_late_repaint_of_the_old_wallpaper_is_dropped() {
     sway.vellum_ok(["set", &b, "--fit", "fit"]);
 
     // The Repaint was rendered from `a` before `b` was applied.
-    assert_eq!(present(&sway, &a, Origin::Repaint), Response::Dropped);
+    assert_eq!(
+        sway.present("HEADLESS-1", SIZE, &a, Origin::Repaint),
+        Response::Dropped
+    );
 
     let status = sway.vellum_stdout(["status"]);
     assert!(status.contains(&b) && !status.contains(&a), "{status}");
@@ -77,5 +49,8 @@ fn a_repaint_of_the_wallpaper_on_screen_still_shows() {
     let a = solid(&sway, "a.png", RED);
     sway.vellum_ok(["set", &a, "--fit", "fit"]);
 
-    assert_eq!(present(&sway, &a, Origin::Repaint), Response::Ok);
+    assert_eq!(
+        sway.present("HEADLESS-1", SIZE, &a, Origin::Repaint),
+        Response::Ok
+    );
 }

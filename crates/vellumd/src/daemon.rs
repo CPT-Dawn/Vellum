@@ -20,7 +20,8 @@
 //! (see [`crate::rotation`]). When it fires, the Daemon spawns one `vellum
 //! render --rotate` for every Monitor that is due; `vellum` picks the
 //! wallpapers. Its frames carry the tick's ticket, and one that a manual
-//! apply on its Monitor or the end of Rotation overtook is dropped (see
+//! apply on its Monitor or the end of Rotation overtook is dropped, except
+//! that a sync group still gets the rest of a tick it partly shows (see
 //! [`crate::rotation::Tickets`]).
 
 use std::os::fd::{AsFd, OwnedFd};
@@ -241,7 +242,7 @@ impl Daemon {
             return;
         }
         self.state.save();
-        match system::spawn_render(Job::Rotate(self.tickets.ticket(), due)) {
+        match system::spawn_render(Job::Rotate(self.tickets.issue(), due)) {
             Ok(renderer) => self.renderers.push(renderer),
             Err(err) => eprintln!("vellumd: {err}"),
         }
@@ -388,15 +389,26 @@ impl Daemon {
                     Origin::Restore => !self.wayland.wants_frame(&frame),
                     // The user picked a wallpaper or stopped Rotation after
                     // this tick fired.
-                    Origin::Rotate(ticket) => self.tickets.superseded(&frame.monitor, ticket),
+                    Origin::Rotate(ticket) => {
+                        let mates = self.state.rotation.mates(
+                            &frame.monitor,
+                            &self.connected(),
+                            &self.settings.rotation,
+                        );
+                        self.tickets.superseded(&frame.monitor, ticket, &mates)
+                    }
                 };
                 if stale {
                     return Response::Dropped;
                 }
                 match self.wayland.present(&frame, memfd) {
                     Ok(()) => {
-                        if frame.origin == Origin::Manual {
-                            self.manual_apply(&frame.monitor);
+                        match frame.origin {
+                            Origin::Manual => self.manual_apply(&frame.monitor),
+                            Origin::Rotate(ticket) => {
+                                self.tickets.tick_shown(&frame.monitor, ticket);
+                            }
+                            Origin::Restore | Origin::Repaint => {}
                         }
                         let wallpaper = Wallpaper {
                             path: frame.source,
