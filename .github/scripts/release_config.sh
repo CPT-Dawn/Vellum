@@ -40,7 +40,11 @@ prepared_section() { # VERSION UNRELEASED UPDATES
   else
     echo "### Changed"
     echo
-    echo "- A maintenance release with updated dependencies: $(cat "$3")."
+    if [ -s "$3" ]; then
+      echo "- A maintenance release with updated dependencies: $(cat "$3")."
+    else
+      echo "- A maintenance release: changes to the code only."
+    fi
   fi
 }
 
