@@ -11,6 +11,10 @@ on:
       ref:
         type: string
         required: true
+      lint:
+        description: Format and Clippy too, for a release of everything on main
+        type: boolean
+        default: false
   # Daily too: a quiet tree still breaks when a toolchain or runner moves.
   schedule:
     - cron: "47 6 * * *"
@@ -21,7 +25,7 @@ permissions:
 # Lints judge new code, not a release that passed them when it was written.
 env:
   CARGO_TERM_COLOR: always
-  RUSTFLAGS: ${{ !inputs.ref && '-D warnings' || '' }}
+  RUSTFLAGS: ${{ (!inputs.ref || inputs.lint) && '-D warnings' || '' }}
 
 jobs:
   check:
@@ -54,11 +58,11 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
       - name: Format
-        if: ${{ !inputs.ref }}
+        if: ${{ !inputs.ref || inputs.lint }}
         run: cargo fmt --all --check
 
       - name: Clippy
-        if: ${{ !inputs.ref }}
+        if: ${{ !inputs.ref || inputs.lint }}
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
 
       - name: Tests
