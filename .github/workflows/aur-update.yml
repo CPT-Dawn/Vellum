@@ -7,6 +7,9 @@ name: Update AUR Packages
 # Two packages, one job each:
 #   vellum      builds from the tag's source archive
 #   vellum-bin  repackages the release tarballs, so it needs the Release
+#
+# `build` runs the code of Vellum and its dependencies, so it never holds the
+# AUR key. `push` holds the key and runs neither.
 
 on:
   workflow_call:
@@ -17,6 +20,11 @@ on:
         type: string
       dry_run:
         description: "Build and verify only; do not push to the AUR"
+        required: false
+        type: boolean
+        default: false
+      automatic:
+        description: "Nobody signed this release; the commit message says so"
         required: false
         type: boolean
         default: false
@@ -36,8 +44,8 @@ permissions:
   contents: read
 
 jobs:
-  aur-update:
-    name: ${{ matrix.package }}
+  build:
+    name: build ${{ matrix.package }}
     timeout-minutes: 30
     runs-on: ubuntu-24.04
     container: archlinux:base-devel
@@ -54,7 +62,7 @@ jobs:
       PACKAGE: ${{ matrix.package }}
     steps:
       - name: Install build tools
-        run: pacman -Syu --noconfirm --needed git openssh rust
+        run: pacman -Syu --noconfirm --needed git rust
 
       - name: Checkout source repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -64,18 +72,73 @@ jobs:
       - name: Create an unprivileged build user
         run: |
           useradd -m builder
-          install -d -o builder -g builder /build /build/aur-repo
+          install -d -o builder -g builder /build /build/aur
+
+      - name: Generate PKGBUILD and .SRCINFO
+        run: >
+          sudo -u builder env
+          RELEASE_TAG="$TAG"
+          GITHUB_REPOSITORY="$GITHUB_REPOSITORY"
+          GITHUB_SERVER_URL="$GITHUB_SERVER_URL"
+          AUR_MAINTAINER="CPT-Dawn <ping@cptdawn.dev>"
+          PKGREL=1
+          bash .github/scripts/${{ matrix.generator }} /build/aur
+
+      # Before the build, so that nothing it runs can change what is pushed.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: aur-${{ matrix.package }}
+          path: |
+            /build/aur/PKGBUILD
+            /build/aur/.SRCINFO
+          include-hidden-files: true
+          if-no-files-found: error
+
+      - name: Build the package from the generated PKGBUILD
+        run: |
+          set -euo pipefail
+          install -d -o builder -g builder /build/check
+          sudo -u builder cp /build/aur/PKGBUILD /build/check/
+          cd /build/check
+          sudo -u builder makepkg --noconfirm
+          files=$(pacman -Qlpq ./*.pkg.tar.*)
+          for want in \
+            /usr/bin/vellum /usr/bin/vellumd \
+            /usr/lib/systemd/user/vellumd.service \
+            /usr/share/bash-completion/completions/vellum \
+            /usr/share/zsh/site-functions/_vellum \
+            /usr/share/fish/vendor_completions.d/vellum.fish \
+            /usr/share/man/man1/vellum.1.gz \
+            "/usr/share/licenses/$PACKAGE/LICENSE-MIT" \
+            "/usr/share/licenses/$PACKAGE/LICENSE-APACHE"; do
+            grep -qx "$want" <<< "$files" || { echo "::error::package lacks $want"; exit 1; }
+          done
+
+  push:
+    name: ${{ matrix.package }}
+    needs: build
+    if: ${{ !inputs.dry_run }}
+    timeout-minutes: 10
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        package: [vellum, vellum-bin]
+    env:
+      PACKAGE: ${{ matrix.package }}
+      HOW: ${{ inputs.automatic && ' (automatic security release)' || '' }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: aur-${{ matrix.package }}
+          path: files
 
       - name: Configure SSH for AUR
-        if: ${{ !inputs.dry_run }}
         env:
           AUR_SSH_PRIVATE_KEY: ${{ secrets.AUR_SSH_PRIVATE_KEY }}
         run: |
           set -euo pipefail
-          # OpenSSH finds ~/.ssh through the passwd entry, not $HOME, and
-          # in this container $HOME is /github/home while root's home is
-          # /root. Write where ssh actually looks.
-          ssh_dir="$(getent passwd "$(id -u)" | cut -d: -f6)/.ssh"
+          ssh_dir="$HOME/.ssh"
           install -d -m 700 "$ssh_dir"
 
           if [[ -z "$AUR_SSH_PRIVATE_KEY" ]]; then
@@ -104,51 +167,14 @@ jobs:
             StrictHostKeyChecking yes
           EOF
 
-      - name: Clone AUR repository
-        if: ${{ !inputs.dry_run }}
+      - name: Commit and push AUR changes
         run: |
           set -euo pipefail
           # A package that is not on the AUR yet clones empty; the first
           # push creates it.
-          git clone "ssh://aur@aur.archlinux.org/${PACKAGE}.git" /build/aur-repo
-          chown -R builder:builder /build/aur-repo
-
-      - name: Generate PKGBUILD and .SRCINFO
-        run: >
-          sudo -u builder env
-          RELEASE_TAG="$TAG"
-          GITHUB_REPOSITORY="$GITHUB_REPOSITORY"
-          GITHUB_SERVER_URL="$GITHUB_SERVER_URL"
-          AUR_MAINTAINER="CPT-Dawn <ping@cptdawn.dev>"
-          PKGREL=1
-          bash .github/scripts/${{ matrix.generator }} /build/aur-repo
-
-      - name: Build the package from the generated PKGBUILD
-        run: |
-          set -euo pipefail
-          install -d -o builder -g builder /build/check
-          sudo -u builder cp /build/aur-repo/PKGBUILD /build/check/
-          cd /build/check
-          sudo -u builder makepkg --noconfirm
-          files=$(pacman -Qlpq ./*.pkg.tar.*)
-          for want in \
-            /usr/bin/vellum /usr/bin/vellumd \
-            /usr/lib/systemd/user/vellumd.service \
-            /usr/share/bash-completion/completions/vellum \
-            /usr/share/zsh/site-functions/_vellum \
-            /usr/share/fish/vendor_completions.d/vellum.fish \
-            /usr/share/man/man1/vellum.1.gz \
-            "/usr/share/licenses/$PACKAGE/LICENSE-MIT" \
-            "/usr/share/licenses/$PACKAGE/LICENSE-APACHE"; do
-            grep -qx "$want" <<< "$files" || { echo "::error::package lacks $want"; exit 1; }
-          done
-
-      - name: Commit and push AUR changes
-        if: ${{ !inputs.dry_run }}
-        working-directory: /build/aur-repo
-        run: |
-          set -euo pipefail
-          git config --global --add safe.directory /build/aur-repo
+          git clone "ssh://aur@aur.archlinux.org/${PACKAGE}.git" aur-repo
+          cp files/PKGBUILD files/.SRCINFO aur-repo/
+          cd aur-repo
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
 
@@ -159,5 +185,5 @@ jobs:
           fi
 
           pkgver=$(awk -F= '/^pkgver=/{print $2}' PKGBUILD)
-          git commit -m "${PACKAGE}: update to ${pkgver}"
+          git commit -m "${PACKAGE}: update to ${pkgver}${HOW}"
           git push origin HEAD:master
