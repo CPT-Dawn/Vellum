@@ -5,6 +5,12 @@ on:
     branches: [main, v2]
   pull_request:
   workflow_dispatch:
+  # Called on a release commit before it ships (security-release.yml).
+  workflow_call:
+    inputs:
+      ref:
+        type: string
+        required: true
   # Daily too: a quiet tree still breaks when a toolchain or runner moves.
   schedule:
     - cron: "47 6 * * *"
@@ -12,9 +18,10 @@ on:
 permissions:
   contents: read
 
+# Lints judge new code, not a release that passed them when it was written.
 env:
   CARGO_TERM_COLOR: always
-  RUSTFLAGS: -D warnings
+  RUSTFLAGS: ${{ !inputs.ref && '-D warnings' || '' }}
 
 jobs:
   check:
@@ -35,6 +42,8 @@ jobs:
         run: pacman -Syu --noconfirm --needed git sway grim
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
 
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
@@ -44,9 +53,11 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
       - name: Format
+        if: ${{ !inputs.ref }}
         run: cargo fmt --all --check
 
       - name: Clippy
+        if: ${{ !inputs.ref }}
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
 
       - name: Tests
