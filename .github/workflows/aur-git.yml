@@ -137,7 +137,7 @@ jobs:
           cd /build/aur
           git config --global --add safe.directory /build/aur
           git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git config user.email "ping@cptdawn.dev"
 
           cp /build/aur-repo/PKGBUILD /build/aur-repo/.SRCINFO .
           git add PKGBUILD .SRCINFO

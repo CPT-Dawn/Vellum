@@ -130,8 +130,14 @@ jobs:
         package: [vellum, vellum-bin]
     env:
       PACKAGE: ${{ matrix.package }}
-      HOW: ${{ inputs.automatic && ' (automatic security release)' || '' }}
+      HOW: ${{ inputs.automatic && ' (automatic release)' || '' }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: .ci
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: aur-${{ matrix.package }}
@@ -180,7 +186,7 @@ jobs:
           cp files/PKGBUILD files/.SRCINFO aur-repo/
           cd aur-repo
           git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git config user.email "ping@cptdawn.dev"
 
           git add PKGBUILD .SRCINFO
           if git diff --cached --quiet; then
@@ -189,5 +195,6 @@ jobs:
           fi
 
           pkgver=$(awk -F= '/^pkgver=/{print $2}' PKGBUILD)
+          ../.ci/.github/scripts/security_release.sh may-replace . "$pkgver"
           git commit -m "${PACKAGE}: update to ${pkgver}${HOW}"
           git push origin HEAD:master
