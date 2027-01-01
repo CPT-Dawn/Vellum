@@ -172,8 +172,9 @@ pub struct Present {
 }
 
 /// Where a [`Present`] comes from. Restore and Rotation frames are made in
-/// the background and may arrive after the user picked something newer;
-/// the Daemon drops them then, so neither ever overwrites a manual apply.
+/// the background and may arrive after the user picked something newer or
+/// stopped Rotation; the Daemon drops them then, so neither ever overwrites
+/// a manual apply.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Origin {
     /// A wallpaper applied by hand: `vellum set`, `next`, `prev`,
@@ -186,7 +187,7 @@ pub enum Origin {
     Restore,
     /// `vellum render --rotate --ticket N`, with the ticket the Daemon
     /// handed it when the tick fired. Dropped when the Monitor had a manual
-    /// apply after that ticket was issued.
+    /// apply, or Rotation stopped, after that ticket was issued.
     Rotate(u64),
     /// The wallpaper a Monitor already shows, re-rendered (a new letterbox
     /// color). Dropped when the Monitor no longer shows that wallpaper in that

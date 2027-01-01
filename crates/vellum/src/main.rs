@@ -110,7 +110,7 @@ enum Command {
         #[arg(long, requires = "ticket")]
         rotate: bool,
         /// The tick's ticket from the Daemon, sent back with each frame so
-        /// the Daemon can drop one a manual apply overtook.
+        /// the Daemon can drop one a manual apply or a stop overtook.
         #[arg(long, value_name = "N", requires = "rotate")]
         ticket: Option<u64>,
         /// The monitor to render for; --rotate takes several.

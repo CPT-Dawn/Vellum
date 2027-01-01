@@ -4,6 +4,13 @@ All notable changes to Vellum are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and Vellum uses
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- `vellum rotation stop` takes effect at once. A wallpaper that Rotation was
+  still preparing when you stopped it no longer goes up a moment later.
+
 ## [2.0.4] - 2026-12-29
 
 ### Changed

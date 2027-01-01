@@ -79,7 +79,7 @@ pub enum Job {
     Sync,
     /// `--rotate --ticket <n> --monitor <name>...`: a Rotation tick for
     /// these Monitors, holding the ticket its frames carry back (see
-    /// [`crate::rotation::ManualApplies`]).
+    /// [`crate::rotation::Tickets`]).
     Rotate(u64, Vec<String>),
 }
 

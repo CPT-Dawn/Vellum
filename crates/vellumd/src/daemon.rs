@@ -20,8 +20,8 @@
 //! (see [`crate::rotation`]). When it fires, the Daemon spawns one `vellum
 //! render --rotate` for every Monitor that is due; `vellum` picks the
 //! wallpapers. Its frames carry the tick's ticket, and one that a manual
-//! apply on its Monitor overtook is dropped (see
-//! [`crate::rotation::ManualApplies`]).
+//! apply on its Monitor or the end of Rotation overtook is dropped (see
+//! [`crate::rotation::Tickets`]).
 
 use std::os::fd::{AsFd, OwnedFd};
 
@@ -30,7 +30,7 @@ use vellum_ipc::{MonitorStatus, Origin, Request, Response, Settings, Status, Wal
 
 use crate::config_watch::ConfigWatch;
 use crate::ipc::{Client, Listener};
-use crate::rotation::{ManualApplies, now_ms};
+use crate::rotation::{Tickets, now_ms};
 use crate::state::State;
 use crate::system::{self, Job, Renderer, Timer};
 use crate::wayland::Wayland;
@@ -58,8 +58,8 @@ pub struct Daemon {
     /// then Rotation stays untouched, so the defaults never set a deadline.
     synced: bool,
     renderers: Vec<Renderer>,
-    /// Manual applies per Monitor, so a late Rotation frame loses to them.
-    applies: ManualApplies,
+    /// Tells a late Rotation frame from one that may still go up.
+    tickets: Tickets,
     /// The Config may have changed since the running sync (if any) read it.
     sync_wanted: bool,
     /// Set by a kill request: exit once the reply is out.
@@ -83,7 +83,7 @@ impl Daemon {
             settings: Settings::default(),
             synced: false,
             renderers: Vec::new(),
-            applies: ManualApplies::default(),
+            tickets: Tickets::default(),
             sync_wanted: true,
             stopping: false,
         }
@@ -241,7 +241,7 @@ impl Daemon {
             return;
         }
         self.state.save();
-        match system::spawn_render(Job::Rotate(self.applies.ticket(), due)) {
+        match system::spawn_render(Job::Rotate(self.tickets.ticket(), due)) {
             Ok(renderer) => self.renderers.push(renderer),
             Err(err) => eprintln!("vellumd: {err}"),
         }
@@ -290,7 +290,7 @@ impl Daemon {
     /// slip in between: ticks issued before it lose to it, and the next
     /// one is a full interval out.
     fn manual_apply(&mut self, monitor: &str) {
-        self.applies.record(monitor);
+        self.tickets.manual_apply(monitor);
         let connected = self.connected();
         let settings = &self.settings.rotation;
         if self
@@ -357,6 +357,7 @@ impl Daemon {
             }
             Request::RotationStop => {
                 if self.state.rotation.stop() {
+                    self.tickets.rotation_stopped();
                     self.state.save();
                 }
                 Response::Ok
@@ -385,8 +386,9 @@ impl Daemon {
                     // A newer frame got there first, or the Monitor changed
                     // size and another restore is on its way.
                     Origin::Restore => !self.wayland.wants_frame(&frame),
-                    // The user picked a wallpaper after this tick fired.
-                    Origin::Rotate(ticket) => self.applies.superseded(&frame.monitor, ticket),
+                    // The user picked a wallpaper or stopped Rotation after
+                    // this tick fired.
+                    Origin::Rotate(ticket) => self.tickets.superseded(&frame.monitor, ticket),
                 };
                 if stale {
                     return Response::Dropped;

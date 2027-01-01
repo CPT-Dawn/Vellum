@@ -8,8 +8,8 @@
 //! runs after a present (the `on_change` hook) runs for Rotation too.
 //!
 //! A tick's frames carry the Daemon's ticket ([`Origin::Rotate`]). If the
-//! user applied a wallpaper by hand after the tick fired, the Daemon drops
-//! the frame; the tick then undoes its draw, so the deck, the history and
+//! user applied a wallpaper by hand or stopped Rotation after the tick
+//! fired, the Daemon drops the frame; the tick then undoes its draw, so the deck, the history and
 //! the hook all behave as if that tick never reached the Monitor.
 
 use std::collections::HashMap;
@@ -134,7 +134,7 @@ pub fn run(
                             picker.locked.decks.shown(&monitor.name, &path);
                         }
                     }
-                    // A pick by hand overtook this tick on that Monitor.
+                    // A pick by hand, or Rotation stopping, overtook this tick.
                     Ok(Presented::Dropped) => {}
                     Err(err) => errors.push(err),
                 }

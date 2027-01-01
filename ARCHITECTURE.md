@@ -99,11 +99,12 @@ dropped (answered `Dropped`, and the sender acts as if it never presented):
 |---|---|---|
 | `Manual` | `set`, `next`/`prev`/`random`, the TUI, `render FILE` | never; showing it restarts that Monitor's Rotation timer in the same step |
 | `Restore` | `render --restore` | the Monitor already has a frame of its current size |
-| `Rotate(ticket)` | `render --rotate` | that Monitor had a `Manual` frame after the Daemon issued the tick's ticket |
+| `Rotate(ticket)` | `render --rotate` | after the Daemon issued the tick's ticket, that Monitor had a `Manual` frame or Rotation stopped |
 | `Repaint` | `render --sync` (new letterbox color) | never, and it is not a manual apply |
 
 So a tick that fires while `vellum set` is in flight can never replace the
-pick, whichever frame reaches the Daemon first.
+pick, whichever frame reaches the Daemon first. Nor can one still rendering
+when Rotation stops change the wallpaper afterwards.
 
 ## Frame lifecycle
 
