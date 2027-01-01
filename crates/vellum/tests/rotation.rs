@@ -347,6 +347,39 @@ fn a_tick_overtaken_by_a_manual_apply_is_dropped_whole() {
     assert_eq!(hooked(&sway), ["pick.png", "a.png"]);
 }
 
+/// The same race against `vellum rotation stop`: ticket 0 is from before the
+/// stop, so its frame is that of a tick that was still rendering when
+/// Rotation stopped. Starting Rotation again doesn't let it through.
+#[test]
+fn a_tick_overtaken_by_rotation_stop_is_dropped() {
+    let mut sway = Sway::start(&[SMALL]);
+    let walls = library(&sway, &ABC);
+    configure(
+        &sway,
+        &walls,
+        "[rotation]\norder = \"sequential\"\ninterval = \"1h\"\n",
+    );
+    sway.start_daemon();
+    wait_synced(&sway, "1h");
+    let late_tick = ["render", "--rotate", "--ticket", "0", "-m", "HEADLESS-1"];
+
+    sway.vellum_ok(["rotation", "start"]);
+    sway.vellum_ok(late_tick);
+    assert_eq!(shown(&sway, "HEADLESS-1").as_deref(), Some("a.png"));
+
+    sway.vellum_ok(["rotation", "stop"]);
+    sway.vellum_ok(late_tick);
+    assert_eq!(shown(&sway, "HEADLESS-1").as_deref(), Some("a.png"));
+
+    sway.vellum_ok(["rotation", "start"]);
+    sway.vellum_ok(late_tick);
+    assert_eq!(shown(&sway, "HEADLESS-1").as_deref(), Some("a.png"));
+
+    // The dropped ticks drew nothing from the deck.
+    sway.vellum_ok(["next"]);
+    assert_eq!(shown(&sway, "HEADLESS-1").as_deref(), Some("b.png"));
+}
+
 #[test]
 fn undecodable_files_are_skipped_and_rotation_never_stalls() {
     let mut sway = Sway::start(&[SMALL]);
