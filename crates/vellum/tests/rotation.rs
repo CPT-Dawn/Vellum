@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 
 use image::{Rgb, RgbImage};
 use support::*;
+use vellum_ipc::{Origin, Response};
 
 const SMALL: Monitor = Monitor {
     width: 320,
@@ -251,8 +252,97 @@ fn monitors_get_different_wallpapers_unless_synced() {
     sway.vellum_ok(["rotation", "start"]);
     watch_changes(&sway, "HEADLESS-1", 2);
     sway.vellum_ok(["rotation", "stop"]);
-    std::thread::sleep(Duration::from_millis(100));
-    assert_eq!(shown(&sway, "HEADLESS-1"), shown(&sway, "HEADLESS-2"));
+    // The stop may fall between the two frames of a tick; the second follows.
+    sway.wait_until("the sync group to match", || {
+        shown(&sway, "HEADLESS-1") == shown(&sway, "HEADLESS-2")
+    });
+}
+
+/// A tick's frames for HEADLESS-1 and HEADLESS-2, with the commands `between`
+/// run after the first. Returns what the Daemon said to the second, and what
+/// each Monitor shows in the end. The Daemon has issued no ticket above 0.
+fn split_tick(sync: bool, between: &[&[&str]]) -> (Response, Option<String>, Option<String>) {
+    let mut sway = Sway::start(&[SMALL, SMALL]);
+    let walls = library(&sway, &ABC);
+    configure(
+        &sway,
+        &walls,
+        &format!("[rotation]\nsync = {sync}\ninterval = \"1h\"\n"),
+    );
+    sway.start_daemon();
+    wait_synced(&sway, "1h");
+    sway.vellum_ok(["rotation", "start"]);
+
+    let card = walls.join("a.png");
+    let tick = |monitor| sway.present(monitor, SMALL, card.to_str().unwrap(), Origin::Rotate(0));
+    assert_eq!(tick("HEADLESS-1"), Response::Ok);
+    for command in between {
+        // File names are in the Library.
+        let args = command.iter().map(|arg| match arg.ends_with(".png") {
+            true => walls.join(arg).into_os_string(),
+            false => arg.into(),
+        });
+        sway.vellum_ok(args);
+    }
+    let second = tick("HEADLESS-2");
+    (
+        second,
+        shown(&sway, "HEADLESS-1"),
+        shown(&sway, "HEADLESS-2"),
+    )
+}
+
+#[test]
+fn a_stop_lets_synced_monitors_finish_the_tick_one_already_shows() {
+    let a = || Some("a.png".to_owned());
+    const STOP: &[&str] = &["rotation", "stop"];
+    const START: &[&str] = &["rotation", "start"];
+    assert_eq!(split_tick(true, &[STOP]), (Response::Ok, a(), a()));
+    assert_eq!(split_tick(true, &[STOP, START]), (Response::Ok, a(), a()));
+    // Without sync there is nothing to match, and the stop is final.
+    assert_eq!(split_tick(false, &[STOP]), (Response::Dropped, a(), None));
+}
+
+#[test]
+fn a_manual_apply_beats_the_rest_of_a_stopped_tick() {
+    let b = || Some("b.png".to_owned());
+    const STOP: &[&str] = &["rotation", "stop"];
+    for between in [[&["set", "b.png"][..], STOP], [STOP, &["set", "b.png"][..]]] {
+        assert_eq!(split_tick(true, &between), (Response::Dropped, b(), b()));
+    }
+    // Once the first Monitor moved on by hand, no Monitor shows the tick.
+    let only_first = &["set", "b.png", "-m", "HEADLESS-1"][..];
+    for between in [[only_first, STOP], [STOP, only_first]] {
+        assert_eq!(split_tick(true, &between), (Response::Dropped, b(), None));
+    }
+}
+
+#[test]
+fn a_stop_drops_a_synced_tick_that_no_monitor_shows_yet() {
+    let mut sway = Sway::start(&[SMALL, SMALL]);
+    let walls = library(&sway, &ABC);
+    configure(
+        &sway,
+        &walls,
+        "[rotation]\nsync = true\ninterval = \"1h\"\n",
+    );
+    sway.start_daemon();
+    wait_synced(&sway, "1h");
+    sway.vellum_ok(["rotation", "start"]);
+    sway.vellum_ok(["rotation", "stop"]);
+
+    sway.vellum_ok([
+        "render",
+        "--rotate",
+        "--ticket",
+        "0",
+        "-m",
+        "HEADLESS-1",
+        "-m",
+        "HEADLESS-2",
+    ]);
+    assert_eq!(shown(&sway, "HEADLESS-1"), None);
+    assert_eq!(shown(&sway, "HEADLESS-2"), None);
 }
 
 #[test]

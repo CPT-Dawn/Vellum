@@ -14,7 +14,8 @@
 //! A tick's frames arrive a moment after the tick, from a separate `vellum
 //! render --rotate`. [`Tickets`] lets the Daemon drop one that a manual
 //! apply on the same Monitor, or the end of Rotation, overtook in the
-//! meantime.
+//! meantime. A sync group that already shows part of a tick still gets the
+//! rest of it after the end of Rotation, so its Monitors stay alike.
 
 use std::collections::BTreeMap;
 
@@ -173,6 +174,18 @@ impl Rotation {
         self.deadlines.get(monitor).map(|&d| d.saturating_sub(now))
     }
 
+    /// The other connected Monitors in `monitor`'s sync group.
+    pub fn mates(
+        &self,
+        monitor: &str,
+        connected: &[String],
+        settings: &RotationSettings,
+    ) -> Vec<String> {
+        let mut mates = self.members(monitor, connected, settings);
+        mates.retain(|m| m != monitor);
+        mates
+    }
+
     /// `monitor` plus, with sync, the rest of its connected sync group.
     fn members(
         &self,
@@ -213,9 +226,12 @@ impl Rotation {
 }
 
 /// The ticket every Rotation tick gets, from a counter that moves on with
-/// each thing the user does that a tick still rendering must not undo. A
-/// tick's frame for a Monitor is stale if, after its ticket was issued,
-/// that Monitor had a manual apply or Rotation stopped.
+/// each tick and with each thing the user does that a tick still rendering
+/// must not undo. A tick's frame for a Monitor is stale if, after its ticket
+/// was issued, that Monitor had a manual apply or Rotation stopped. Once a
+/// Monitor shows the tick, though, a stop no longer keeps it from the rest
+/// of that Monitor's sync group: they would end up showing different
+/// wallpapers.
 ///
 /// Kept in memory only: a renderer never outlives its Daemon's interest
 /// in it, and a fresh Daemon has nothing to protect yet.
@@ -226,18 +242,27 @@ pub struct Tickets {
     applied: BTreeMap<String, u64>,
     /// The count right after Rotation last stopped.
     stopped: u64,
+    /// Monitor name to the ticket of the tick it shows, if it shows one.
+    shown: BTreeMap<String, u64>,
 }
 
 impl Tickets {
-    /// The ticket for a tick firing now.
-    pub fn ticket(&self) -> u64 {
+    /// The ticket for a tick firing now. No other tick has the same one.
+    pub fn issue(&mut self) -> u64 {
+        self.count += 1;
         self.count
+    }
+
+    /// `monitor` shows the frame of the tick holding `ticket`.
+    pub fn tick_shown(&mut self, monitor: &str, ticket: u64) {
+        self.shown.insert(monitor.to_owned(), ticket);
     }
 
     /// A wallpaper was applied by hand on `monitor`.
     pub fn manual_apply(&mut self, monitor: &str) {
         self.count += 1;
         self.applied.insert(monitor.to_owned(), self.count);
+        self.shown.remove(monitor);
     }
 
     /// Rotation stopped, on every Monitor.
@@ -247,10 +272,13 @@ impl Tickets {
     }
 
     /// Whether a frame for `monitor` from the tick holding `ticket` came
-    /// too late: after the tick, `monitor` had a manual apply or Rotation
-    /// stopped.
-    pub fn superseded(&self, monitor: &str, ticket: u64) -> bool {
-        self.stopped > ticket || self.applied.get(monitor).is_some_and(|&at| at > ticket)
+    /// too late: after the tick, `monitor` had a manual apply, or Rotation
+    /// stopped while none of `mates`, the other Monitors in its sync group,
+    /// showed the tick.
+    pub fn superseded(&self, monitor: &str, ticket: u64, mates: &[String]) -> bool {
+        let applied = self.applied.get(monitor).is_some_and(|&at| at > ticket);
+        let begun = mates.iter().any(|m| self.shown.get(m) == Some(&ticket));
+        applied || (self.stopped > ticket && !begun)
     }
 }
 
@@ -363,33 +391,56 @@ mod tests {
     #[test]
     fn a_tick_frame_loses_to_a_manual_apply_made_after_the_tick() {
         let mut tickets = Tickets::default();
-        let early = tickets.ticket();
+        let early = tickets.issue();
         tickets.manual_apply("A");
         // The tick fired before the pick on A: its frame for A is stale,
         // its frame for B is not.
-        assert!(tickets.superseded("A", early));
-        assert!(!tickets.superseded("B", early));
+        assert!(tickets.superseded("A", early, &[]));
+        assert!(!tickets.superseded("B", early, &[]));
         // A tick issued after the pick wins again.
-        let late = tickets.ticket();
-        assert!(!tickets.superseded("A", late));
+        let late = tickets.issue();
+        assert!(!tickets.superseded("A", late, &[]));
         tickets.manual_apply("B");
-        assert!(tickets.superseded("B", late));
-        assert!(!tickets.superseded("A", late));
+        assert!(tickets.superseded("B", late, &[]));
+        assert!(!tickets.superseded("A", late, &[]));
     }
 
     #[test]
     fn a_tick_frame_loses_to_a_stop_made_after_the_tick() {
         let mut tickets = Tickets::default();
-        let early = tickets.ticket();
-        assert!(!tickets.superseded("A", early));
+        let early = tickets.issue();
+        assert!(!tickets.superseded("A", early, &[]));
         tickets.rotation_stopped();
         // Rotation stops on every Monitor at once.
-        assert!(tickets.superseded("A", early));
-        assert!(tickets.superseded("B", early));
+        assert!(tickets.superseded("A", early, &[]));
+        assert!(tickets.superseded("B", early, &[]));
         // A tick issued once Rotation runs again goes through.
-        let late = tickets.ticket();
-        assert!(!tickets.superseded("A", late));
-        assert!(!tickets.superseded("B", late));
+        let late = tickets.issue();
+        assert!(!tickets.superseded("A", late, &[]));
+        assert!(!tickets.superseded("B", late, &[]));
+    }
+
+    #[test]
+    fn a_stop_lets_a_sync_group_finish_only_the_tick_it_shows() {
+        let a = names(&["A"]);
+        let mut tickets = Tickets::default();
+        let first = tickets.issue();
+        tickets.tick_shown("A", first);
+        tickets.tick_shown("B", first);
+        // The next tick reached no Monitor before the stop: none gets it,
+        // though both show the tick before.
+        let second = tickets.issue();
+        tickets.rotation_stopped();
+        assert!(tickets.superseded("B", second, &a));
+
+        // This one reached A, so B gets it too, unless A moved on by hand.
+        let third = tickets.issue();
+        tickets.tick_shown("A", third);
+        tickets.rotation_stopped();
+        assert!(!tickets.superseded("B", third, &a));
+        assert!(tickets.superseded("B", third, &[]), "not in A's group");
+        tickets.manual_apply("A");
+        assert!(tickets.superseded("B", third, &a));
     }
 
     #[test]

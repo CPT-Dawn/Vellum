@@ -187,7 +187,8 @@ pub enum Origin {
     Restore,
     /// `vellum render --rotate --ticket N`, with the ticket the Daemon
     /// handed it when the tick fired. Dropped when the Monitor had a manual
-    /// apply, or Rotation stopped, after that ticket was issued.
+    /// apply after that ticket was issued, or Rotation stopped after it and no
+    /// other Monitor of its sync group shows the tick.
     Rotate(u64),
     /// The wallpaper a Monitor already shows, re-rendered (a new letterbox
     /// color). Dropped when the Monitor no longer shows that wallpaper in that

@@ -9,7 +9,9 @@ All notable changes to Vellum are documented here. The format follows
 ### Fixed
 
 - `vellum rotation stop` takes effect at once. A wallpaper that Rotation was
-  still preparing when you stopped it no longer goes up a moment later.
+  still preparing when you stopped it no longer goes up a moment later. With
+  `sync`, a change that one monitor already shows still reaches the others, so
+  they keep matching.
 
 ## [2.0.4] - 2026-12-29
 

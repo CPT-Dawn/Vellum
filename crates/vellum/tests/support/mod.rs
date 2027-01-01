@@ -15,7 +15,12 @@ use std::process::{Child, Command, Output, Stdio};
 use std::time::{Duration, Instant};
 
 use image::{Rgb, RgbImage};
+use rustix::fs::{MemfdFlags, SealFlags};
 use tempfile::TempDir;
+use vellum_ipc::{
+    Direction, Easing, FitMode, Origin, PixelFormat, Present, Request, Response, Transition,
+    TransitionKind,
+};
 
 const TIMEOUT: Duration = Duration::from_secs(10);
 
@@ -405,6 +410,34 @@ impl Sway {
             assert!(Instant::now() < deadline, "timed out waiting for {what}");
             std::thread::sleep(Duration::from_millis(30));
         }
+    }
+
+    /// Sends `monitor` a black frame by hand, as a renderer that rendered
+    /// `source` a while ago.
+    pub fn present(&self, monitor: &str, size: Monitor, source: &str, origin: Origin) -> Response {
+        let (width, height) = (size.width, size.height);
+        let flags = MemfdFlags::CLOEXEC | MemfdFlags::ALLOW_SEALING;
+        let fd = rustix::fs::memfd_create("frame", flags).unwrap();
+        rustix::fs::ftruncate(&fd, u64::from(width * height * 4)).unwrap();
+        rustix::fs::fcntl_add_seals(&fd, SealFlags::SHRINK | SealFlags::GROW | SealFlags::SEAL)
+            .unwrap();
+        let request = Request::Present(Present {
+            monitor: monitor.into(),
+            width,
+            height,
+            stride: width * 4,
+            format: PixelFormat::Xrgb8888,
+            source: source.into(),
+            transition: Transition {
+                kind: TransitionKind::None,
+                direction: Direction::Right,
+                duration_ms: 0,
+                easing: Easing::Linear,
+            },
+            fit: FitMode::Fit,
+            origin,
+        });
+        vellum_ipc::request(&self.socket(), &request, &[std::os::fd::AsFd::as_fd(&fd)]).unwrap()
     }
 
     /// Captures `monitor` with grim.
